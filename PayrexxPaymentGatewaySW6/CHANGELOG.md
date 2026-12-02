@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.1.19]
+### Improvement
+- Removed the WIRpay payment method, as WIR Bank discontinues the service on 02.12.2026. Existing WIRpay payment methods are deactivated on update; orders previously paid with WIRpay are not affected.
+
 ## [2.1.18]
 ### Fixed
 - Webhook: accept a transaction only if it belongs to the order and gateway it names, and mark the order as paid only when the confirmed amount covers the order total.
