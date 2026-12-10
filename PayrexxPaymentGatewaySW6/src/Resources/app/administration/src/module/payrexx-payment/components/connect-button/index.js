@@ -92,6 +92,8 @@ Component.register('platform-connect-button', {
             const url = `https://login.${this.platform}?action=connect&plugin_id=24`;
 
             let popupWindow = window.open(url, 'Connect Payrexx', params);
+            // Kept outside of data(), a reactive proxy would never equal event.source
+            this.popupWindow = popupWindow;
             let popupCheck;
             popupCheck = setInterval(() => {
                 if (popupWindow.closed) {
@@ -109,6 +111,14 @@ Component.register('platform-connect-button', {
         },
 
         handleMessage(event) {
+            // Any window can post to the administration, only the opened Payrexx login popup is trusted
+            if (
+                !this.popupWindow
+                || event.source !== this.popupWindow
+                || event.origin !== 'https://login.' + this.platform
+            ) {
+                return;
+            }
             this.isLoading = false;
 
             if (!event.data || !event.data.instance) {
