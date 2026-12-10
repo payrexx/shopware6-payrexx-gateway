@@ -55,8 +55,7 @@ class ConfigService
 
             }
         }
-        // Shopware stores only the overridden values per sales channel and, like its SystemConfigService,
-        // an empty sales channel value must not replace the global one.
+        // an empty sales channel value must not replace the global one
         $salesChannelConfig = array_filter($salesChannelConfig, fn ($value) => is_bool($value) || !empty($value));
         return array_merge($config, $salesChannelConfig);
     }
