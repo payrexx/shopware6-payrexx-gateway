@@ -45,10 +45,10 @@ class BackendSubscriber implements EventSubscriberInterface
             /** @var EntityRepositoryInterface $stateRepository */
             $deliveryRepository = $this->container->get('order_delivery.repository');
             try {
-                $deliveryResult = $deliveryRepository->search(
-                    (new Criteria([$payload['id']]))->addAssociation('order', 'stateMachineState'),
-                    $context
-                );
+                $deliveryCriteria = (new Criteria([$payload['id']]))
+                    ->addAssociation('order')
+                    ->addAssociation('stateMachineState');
+                $deliveryResult = $deliveryRepository->search($deliveryCriteria, $context);
             } catch (InconsistentCriteriaIdsException $e) {
             }
 
