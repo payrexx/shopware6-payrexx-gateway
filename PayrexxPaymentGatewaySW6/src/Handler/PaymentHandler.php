@@ -424,7 +424,8 @@ class PaymentHandler extends AbstractPaymentHandler
 
     public function supports(PaymentHandlerType $type, string $paymentMethodId, Context $context): bool
     {
-        return true;
+        // refund() and recurring() are not implemented, Shopware must not offer them.
+        return false;
     }
 
     private function fetchOrderTransaction(string $transactionId, Context $context): array
