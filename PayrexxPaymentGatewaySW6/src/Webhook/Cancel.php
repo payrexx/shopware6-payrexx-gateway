@@ -11,8 +11,12 @@ declare(strict_types=1);
 
 namespace PayrexxPaymentGateway\Webhook;
 
+use Payrexx\Models\Response\Gateway;
+use Payrexx\Models\Response\Transaction as PayrexxTransaction;
 use Payrexx\Payrexx;
 use PayrexxPaymentGateway\Handler\TransactionHandler;
+use PayrexxPaymentGateway\Service\PayrexxApiService;
+use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionEntity;
 use Shopware\Core\Checkout\Order\Aggregate\OrderTransaction\OrderTransactionStates;
 use Shopware\Core\Framework\Context;
 use Shopware\Core\Framework\DataAbstractionLayer\Search\Criteria;
@@ -33,13 +37,16 @@ class Cancel
 
     protected ContainerInterface $container;
     protected TransactionHandler $transactionHandler;
+    protected PayrexxApiService $payrexxApiService;
 
     public function __construct(
         ContainerInterface $container,
-        TransactionHandler $transactionHandler
+        TransactionHandler $transactionHandler,
+        PayrexxApiService $payrexxApiService
     ) {
         $this->container = $container;
         $this->transactionHandler = $transactionHandler;
+        $this->payrexxApiService = $payrexxApiService;
     }
 
     /**
@@ -93,17 +100,63 @@ class Cancel
         if (!class_exists(Payrexx::class)) {
             require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
         }
-        
-        $this->transactionHandler->handleTransactionStatus(
-            $transaction,
-            OrderTransactionStates::STATE_CANCELLED,
-            $context
-        );
+
+        // The cancel URL is public, so only Payrexx can tell whether the customer really left without paying
+        if ($this->isUnpaidAtPayrexx($transaction, $order->getSalesChannelId())) {
+            $this->transactionHandler->handleTransactionStatus(
+                $transaction,
+                OrderTransactionStates::STATE_CANCELLED,
+                $context
+            );
+        }
         $redirectUrl = $router->generate(
             'frontend.account.edit-order.page',
             ['orderId' => $order->getId()],
             UrlGeneratorInterface::ABSOLUTE_URL
         );
         return new RedirectResponse($redirectUrl);
+    }
+
+    private function isUnpaidAtPayrexx(OrderTransactionEntity $transaction, string $salesChannelId): bool
+    {
+        $customFields = $transaction->getCustomFields() ?? [];
+        $gatewayIds = array_filter(explode(',', (string) ($customFields['gateway_id'] ?? '')));
+        if (empty($gatewayIds)) {
+            return false;
+        }
+
+        foreach ($gatewayIds as $gatewayId) {
+            $gateway = $this->payrexxApiService->getPayrexxGateway((int) $gatewayId, $salesChannelId);
+            if (!$gateway || !$this->isGatewayUnpaid($gateway)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function isGatewayUnpaid(Gateway $gateway): bool
+    {
+        if ($gateway->getStatus() !== PayrexxTransaction::WAITING) {
+            return false;
+        }
+
+        // An initiated transaction is an attempt the customer left without completing
+        $unpaidStatuses = [
+            PayrexxTransaction::INITIATED,
+            PayrexxTransaction::CANCELLED,
+            PayrexxTransaction::DECLINED,
+            PayrexxTransaction::EXPIRED,
+            PayrexxTransaction::ERROR,
+        ];
+        foreach ((array) $gateway->getInvoices() as $invoice) {
+            foreach ($invoice['transactions'] ?? [] as $gatewayTransaction) {
+                if (!in_array($gatewayTransaction['status'] ?? '', $unpaidStatuses, true)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
     }
 }
