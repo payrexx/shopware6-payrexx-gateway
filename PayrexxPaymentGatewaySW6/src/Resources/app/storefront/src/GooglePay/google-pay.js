@@ -2,7 +2,8 @@ import Plugin from 'src/plugin-system/plugin.class';
 
 export default class GooglePay extends Plugin {
     init() {
-        jQuery("#payrexx-googlepay").parent('.payment-method').hide();
+        const paymentMethod = this.el.closest('.payment-method');
+        paymentMethod.style.display = 'none';
         try {
             const baseRequest = {
                 apiVersion: 2,
@@ -29,9 +30,9 @@ export default class GooglePay extends Plugin {
             );
             paymentsClient.isReadyToPay(isReadyToPayRequest).then(function(response) {
                 if (response.result) {
-                    jQuery("#payrexx-googlepay").parent('.payment-method').show();
+                    paymentMethod.style.display = '';
                 } else {
-                    console.warn("Payrexx Google pay is not supported on this device/browser");
+                    console.warn('Payrexx Google pay is not supported on this device/browser');
                 }
             }).catch(function(err) {
                 console.log(err);

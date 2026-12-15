@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.20]
+### Fixed
+- Keep the previous payment link assigned to the order when it cannot be removed at Payrexx during a payment retry, so a later payment on it is still matched.
+- Combine sales channel settings with the global settings, so overriding a single value (e.g. the Look & Feel profile) keeps the global API credentials.
+- Apple Pay and Google Pay: rebuilt the storefront script for Shopware 6.6 and 6.7, so the wallet availability check works again.
+- Capture reserved payments on shipping again, using the latest order transaction, and no longer offer refunds or recurring payments that the plugin does not support.
+- Cancel an order transaction from the payment page only when it is not paid at Payrexx, and accept connect credentials only from the Payrexx login window.
+
 ## [2.1.19]
 ### Improvement
 - Removed the WIRpay payment method, as WIR Bank discontinues the service on 02.12.2026. Existing WIRpay payment methods are deactivated on update; orders previously paid with WIRpay are not affected.
