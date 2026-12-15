@@ -118,7 +118,7 @@ class PayrexxApiService
         try {
             $payrexx->capture($transaction);
         } catch (\Payrexx\PayrexxException $e) {
-            return;
+            $this->logger->error($e->getMessage(), [$e]);
         }
     }
 
