@@ -165,10 +165,13 @@ class PayrexxApiService
         }
 
         $payrexx = $this->getInterface($salesChannelId);
-        $gateway = $this->getPayrexxGateway($gatewayId, $salesChannelId);
-
-        if (!$gateway) {
-            return true; // Already deleted.
+        $gateway = new \Payrexx\Models\Request\Gateway();
+        $gateway->setId($gatewayId);
+        try {
+            $gateway = $payrexx->getOne($gateway);
+        } catch (\Payrexx\PayrexxException $e) {
+            // Only a 404 proves the gateway is gone. On any other error it may still be payable, keep its id.
+            return $e->getCode() === 404;
         }
         if ($payrexx && $gateway) {
             $transaction = $this->getTransactionByGateway($gateway, $salesChannelId);
