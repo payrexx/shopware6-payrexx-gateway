@@ -30,6 +30,7 @@ class ConfigService
 
         $config = [];
         $salesChannelConfig = [];
+        $configurations = [];
         try {
             $criteria = (new Criteria())->addFilter(new ContainsFilter('configurationKey', self::PLUGIN_CONFIG_DOMAIN));
             $configurations = $this->systemConfigRepository->search($criteria, Context::createDefaultContext())->getEntities();
@@ -54,6 +55,8 @@ class ConfigService
 
             }
         }
-        return $salesChannelConfig ?: $config;
+        // an empty sales channel value must not replace the global one
+        $salesChannelConfig = array_filter($salesChannelConfig, fn ($value) => is_bool($value) || !empty($value));
+        return array_merge($config, $salesChannelConfig);
     }
 }
