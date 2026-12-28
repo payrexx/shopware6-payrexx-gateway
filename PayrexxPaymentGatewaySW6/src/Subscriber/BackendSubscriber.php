@@ -2,6 +2,7 @@
 
 namespace PayrexxPaymentGateway\Subscriber;
 
+use PayrexxPaymentGateway\Handler\PaymentHandler;
 use PayrexxPaymentGateway\Service\PayrexxApiService;
 use Shopware\Core\Checkout\Order\Aggregate\OrderDelivery\OrderDeliveryEntity;
 use Shopware\Core\Checkout\Order\OrderEntity;
@@ -79,27 +80,25 @@ class BackendSubscriber implements EventSubscriberInterface
             }
             $salesChannelId = $order->getSalesChannelId();
 
-            // a payment retry adds a new transaction, the latest one holds the current gateway
-            $transaction = $order->getTransactions()->last();
-
-            if (!$transaction) {
-                continue;
-            }
-            $transactionCustomFields = $transaction->getCustomFields();
-            if (empty($transactionCustomFields['gateway_id'])) {
+            // the latest transaction holds the payment method the order is paid with
+            $paymentMethod = $order->getTransactions()->last()?->getPaymentMethod();
+            if ($paymentMethod?->getHandlerIdentifier() !== PaymentHandler::class) {
                 continue;
             }
 
-            $gatewayIds = explode(',', (string) $transactionCustomFields['gateway_id']);
-            if (!$payrexxGateway = $this->payrexxApiService->getPayrexxGateway((int) current($gatewayIds), $salesChannelId)) {
-                continue;
+            // a payment retry adds a gateway or a transaction, the reservation can be on any of them
+            $gatewayIds = [];
+            foreach ($order->getTransactions() as $transaction) {
+                $savedGatewayIds = (string) ($transaction->getCustomFields()['gateway_id'] ?? '');
+                array_push($gatewayIds, ...array_filter(explode(',', $savedGatewayIds)));
             }
-            if (!$payrexxTransaction = $this->payrexxApiService->getTransactionByGateway($payrexxGateway, $salesChannelId)) {
+            if (!$gatewayIds) {
                 continue;
             }
 
-            if ($payrexxTransaction->getStatus() == 'uncaptured') {
-                $this->payrexxApiService->captureTransaction($payrexxTransaction->getId(), $salesChannelId);
+            $payrexxTransactionId = $this->payrexxApiService->getCapturableTransactionId($gatewayIds, $salesChannelId);
+            if ($payrexxTransactionId) {
+                $this->payrexxApiService->captureTransaction($payrexxTransactionId, $salesChannelId);
             }
         }
     }

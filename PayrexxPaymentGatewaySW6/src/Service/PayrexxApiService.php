@@ -103,6 +103,48 @@ class PayrexxApiService
     }
 
     /**
+     * Get the reserved transaction to capture. Returns null if the gateways hold no reservation, if one of them is
+     * already captured or if one of them cannot be checked, so an order is never charged twice.
+     */
+    public function getCapturableTransactionId(array $gatewayIds, string $salesChannelId): ?int
+    {
+        $payrexx = $this->getInterface($salesChannelId);
+        $reservedIds = [];
+        foreach ($gatewayIds as $gatewayId) {
+            $gateway = new \Payrexx\Models\Request\Gateway();
+            $gateway->setId((int) $gatewayId);
+            try {
+                $payrexxGateway = $payrexx->getOne($gateway);
+            } catch (\Payrexx\PayrexxException $e) {
+                // a deleted gateway holds no payment
+                if ($e->getCode() === 404) {
+                    continue;
+                }
+                $this->logger->error(
+                    'Payrexx: no capture on shipping, gateway ' . $gatewayId . ' could not be loaded: ' . $e->getMessage()
+                );
+                return null;
+            }
+
+            foreach ((array) $payrexxGateway->getInvoices() as $invoice) {
+                foreach ($invoice['transactions'] ?? [] as $transaction) {
+                    switch ($transaction['status'] ?? '') {
+                        case Transaction::CONFIRMED:
+                        case Transaction::PARTIALLY_REFUNDED:
+                        case Transaction::REFUND_PENDING:
+                        case Transaction::DISPUTED:
+                            return null;
+                        case Transaction::UNCAPTURED:
+                            $reservedIds[] = (int) $transaction['id'];
+                    }
+                }
+            }
+        }
+
+        return $reservedIds ? max($reservedIds) : null;
+    }
+
+    /**
      * capture a Transaction
      */
     public function captureTransaction(int $transactionId, string $salesChannelId): void
