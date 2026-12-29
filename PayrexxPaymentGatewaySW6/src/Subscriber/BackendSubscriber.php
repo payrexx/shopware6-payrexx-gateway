@@ -2,6 +2,8 @@
 
 namespace PayrexxPaymentGateway\Subscriber;
 
+use PayrexxPaymentGateway\Handler\PaymentHandler;
+use PayrexxPaymentGateway\Handler\TransactionHandler;
 use PayrexxPaymentGateway\Service\PayrexxApiService;
 use Shopware\Core\Checkout\Order\Aggregate\OrderDelivery\OrderDeliveryEntity;
 use Shopware\Core\Checkout\Order\OrderEntity;
@@ -18,11 +20,16 @@ class BackendSubscriber implements EventSubscriberInterface
 {
     private ContainerInterface $container;
     private PayrexxApiService $payrexxApiService;
+    private TransactionHandler $transactionHandler;
 
-    public function __construct(ContainerInterface $container,  PayrexxApiService $payrexxApiService)
-    {
+    public function __construct(
+        ContainerInterface $container,
+        PayrexxApiService $payrexxApiService,
+        TransactionHandler $transactionHandler
+    ) {
         $this->container = $container;
         $this->payrexxApiService = $payrexxApiService;
+        $this->transactionHandler = $transactionHandler;
     }
 
     public static function getSubscribedEvents(): array
@@ -79,28 +86,35 @@ class BackendSubscriber implements EventSubscriberInterface
             }
             $salesChannelId = $order->getSalesChannelId();
 
-            // a payment retry adds a new transaction, the latest one holds the current gateway
-            $transaction = $order->getTransactions()->last();
-
-            if (!$transaction) {
-                continue;
-            }
-            $transactionCustomFields = $transaction->getCustomFields();
-            if (empty($transactionCustomFields['gateway_id'])) {
+            // the latest transaction holds the payment method the order is paid with
+            $latestTransaction = $order->getTransactions()->last();
+            if ($latestTransaction?->getPaymentMethod()?->getHandlerIdentifier() !== PaymentHandler::class) {
                 continue;
             }
 
-            $gatewayIds = explode(',', (string) $transactionCustomFields['gateway_id']);
-            if (!$payrexxGateway = $this->payrexxApiService->getPayrexxGateway((int) current($gatewayIds), $salesChannelId)) {
-                continue;
+            // a payment retry adds a gateway or a transaction, the reservation can be on any of them
+            $gatewayIds = [];
+            foreach ($order->getTransactions() as $transaction) {
+                $savedGatewayIds = (string) ($transaction->getCustomFields()['gateway_id'] ?? '');
+                array_push($gatewayIds, ...array_filter(explode(',', $savedGatewayIds)));
             }
-            if (!$payrexxTransaction = $this->payrexxApiService->getTransactionByGateway($payrexxGateway, $salesChannelId)) {
+            if (!$gatewayIds) {
                 continue;
             }
 
-            if ($payrexxTransaction->getStatus() == 'uncaptured') {
-                $this->payrexxApiService->captureTransaction($payrexxTransaction->getId(), $salesChannelId);
+            $reservation = $this->payrexxApiService->getCapturableReservation($gatewayIds, $salesChannelId);
+            if (!$reservation) {
+                continue;
             }
+
+            // the webhook of the capture has to set the latest transaction to paid, Shopware takes the state from it
+            $this->transactionHandler->moveGatewayId(
+                $context,
+                $order->getTransactions(),
+                $latestTransaction,
+                $reservation['gatewayId']
+            );
+            $this->payrexxApiService->captureTransaction($reservation['transactionId'], $salesChannelId);
         }
     }
 }

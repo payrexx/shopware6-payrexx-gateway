@@ -86,6 +86,35 @@ class TransactionHandler
         ]], $context);
     }
 
+    /**
+     * Move a gateway to the given order transaction. It is added last, the first id is the gateway of the last attempt.
+     */
+    public function moveGatewayId(
+        Context $context,
+        iterable $orderTransactions,
+        OrderTransactionEntity $target,
+        string $gatewayId
+    ): void {
+        $updates = [];
+        foreach ($orderTransactions as $orderTransaction) {
+            $savedGatewayIds = (string) ($orderTransaction->getCustomFields()['gateway_id'] ?? '');
+            $gatewayIds = array_filter(explode(',', $savedGatewayIds));
+            $isTarget = $orderTransaction->getId() === $target->getId();
+            if (in_array($gatewayId, $gatewayIds, true) === $isTarget) {
+                continue;
+            }
+            $gatewayIds = $isTarget ? [...$gatewayIds, $gatewayId] : array_diff($gatewayIds, [$gatewayId]);
+            $updates[] = [
+                'id' => $orderTransaction->getId(),
+                'customFields' => ['gateway_id' => implode(',', $gatewayIds)],
+            ];
+        }
+
+        if ($updates) {
+            $this->container->get('order_transaction.repository')->upsert($updates, $context);
+        }
+    }
+
     public function handleTransactionStatus(OrderTransactionEntity $orderTransaction, string $payrexxTransactionStatus, Context $context): void
     {
         $state = $orderTransaction->getStateMachineState();

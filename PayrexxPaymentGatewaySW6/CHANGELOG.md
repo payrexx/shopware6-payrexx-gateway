@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.1.21]
+### Fixed
+- Capture a reserved payment on shipping also when the customer started the payment again afterwards, and never capture a reservation when the order is already paid at Payrexx.
+- Set the latest order transaction to paid when the reservation belongs to an earlier one, so the customer cannot pay the order again.
+
 ## [2.1.20]
 ### Fixed
 - Keep the previous payment link assigned to the order when it cannot be removed at Payrexx during a payment retry, so a later payment on it is still matched.
