@@ -3,6 +3,7 @@
 namespace PayrexxPaymentGateway\Subscriber;
 
 use PayrexxPaymentGateway\Handler\PaymentHandler;
+use PayrexxPaymentGateway\Handler\TransactionHandler;
 use PayrexxPaymentGateway\Service\PayrexxApiService;
 use Shopware\Core\Checkout\Order\Aggregate\OrderDelivery\OrderDeliveryEntity;
 use Shopware\Core\Checkout\Order\OrderEntity;
@@ -19,11 +20,16 @@ class BackendSubscriber implements EventSubscriberInterface
 {
     private ContainerInterface $container;
     private PayrexxApiService $payrexxApiService;
+    private TransactionHandler $transactionHandler;
 
-    public function __construct(ContainerInterface $container,  PayrexxApiService $payrexxApiService)
-    {
+    public function __construct(
+        ContainerInterface $container,
+        PayrexxApiService $payrexxApiService,
+        TransactionHandler $transactionHandler
+    ) {
         $this->container = $container;
         $this->payrexxApiService = $payrexxApiService;
+        $this->transactionHandler = $transactionHandler;
     }
 
     public static function getSubscribedEvents(): array
@@ -81,8 +87,8 @@ class BackendSubscriber implements EventSubscriberInterface
             $salesChannelId = $order->getSalesChannelId();
 
             // the latest transaction holds the payment method the order is paid with
-            $paymentMethod = $order->getTransactions()->last()?->getPaymentMethod();
-            if ($paymentMethod?->getHandlerIdentifier() !== PaymentHandler::class) {
+            $latestTransaction = $order->getTransactions()->last();
+            if ($latestTransaction?->getPaymentMethod()?->getHandlerIdentifier() !== PaymentHandler::class) {
                 continue;
             }
 
@@ -96,10 +102,19 @@ class BackendSubscriber implements EventSubscriberInterface
                 continue;
             }
 
-            $payrexxTransactionId = $this->payrexxApiService->getCapturableTransactionId($gatewayIds, $salesChannelId);
-            if ($payrexxTransactionId) {
-                $this->payrexxApiService->captureTransaction($payrexxTransactionId, $salesChannelId);
+            $reservation = $this->payrexxApiService->getCapturableReservation($gatewayIds, $salesChannelId);
+            if (!$reservation) {
+                continue;
             }
+
+            // the webhook of the capture has to set the latest transaction to paid, Shopware takes the state from it
+            $this->transactionHandler->moveGatewayId(
+                $context,
+                $order->getTransactions(),
+                $latestTransaction,
+                $reservation['gatewayId']
+            );
+            $this->payrexxApiService->captureTransaction($reservation['transactionId'], $salesChannelId);
         }
     }
 }

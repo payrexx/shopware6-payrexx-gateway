@@ -48,6 +48,7 @@
         <service id="PayrexxPaymentGateway\Subscriber\BackendSubscriber">
             <argument type="service" id="service_container" />
             <argument type="service" id="PayrexxPaymentGateway\Service\PayrexxApiService" />
+            <argument type="service" id="PayrexxPaymentGateway\Handler\TransactionHandler" />
             <tag name="kernel.event_subscriber"/>
         </service>
 

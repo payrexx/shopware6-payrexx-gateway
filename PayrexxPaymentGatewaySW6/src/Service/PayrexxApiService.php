@@ -103,13 +103,15 @@ class PayrexxApiService
     }
 
     /**
-     * Get the reserved transaction to capture. Returns null if the gateways hold no reservation, if one of them is
-     * already captured or if one of them cannot be checked, so an order is never charged twice.
+     * Get the reservation to capture as ['transactionId' => int, 'gatewayId' => string]. Returns null if the gateways
+     * hold no reservation, if one of them is already captured or if one of them cannot be checked, so an order is never
+     * charged twice.
      */
-    public function getCapturableTransactionId(array $gatewayIds, string $salesChannelId): ?int
+    public function getCapturableReservation(array $gatewayIds, string $salesChannelId): ?array
     {
         $payrexx = $this->getInterface($salesChannelId);
-        $reservedIds = [];
+        $reservations = [];
+        $capturedId = null;
         foreach ($gatewayIds as $gatewayId) {
             $gateway = new \Payrexx\Models\Request\Gateway();
             $gateway->setId((int) $gatewayId);
@@ -133,15 +135,30 @@ class PayrexxApiService
                         case Transaction::PARTIALLY_REFUNDED:
                         case Transaction::REFUND_PENDING:
                         case Transaction::DISPUTED:
-                            return null;
+                        case 'chargeback': // the API reports a disputed transaction with this status
+                            $capturedId = (int) $transaction['id'];
+                            break;
                         case Transaction::UNCAPTURED:
-                            $reservedIds[] = (int) $transaction['id'];
+                            $reservations[(int) $transaction['id']] = (string) $gatewayId;
                     }
                 }
             }
         }
 
-        return $reservedIds ? max($reservedIds) : null;
+        if (!$reservations) {
+            return null;
+        }
+        $reservedId = max(array_keys($reservations));
+        if ($capturedId) {
+            // Shopware writes only errors to the log file by default
+            $this->logger->error(
+                'Payrexx: no capture on shipping, reservation ' . $reservedId . ' is skipped because transaction '
+                . $capturedId . ' of the same order is already captured'
+            );
+            return null;
+        }
+
+        return ['transactionId' => $reservedId, 'gatewayId' => $reservations[$reservedId]];
     }
 
     /**
